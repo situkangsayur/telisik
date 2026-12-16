@@ -121,8 +121,9 @@ async function loadHist(){
 function show(r){
   const s=r.share, aiTot=s.ai+s.ai_assisted;
   const main=s.ai>=50?"ai":(aiTot>=50?"ai_assisted":"human");
-  const segs=r.segments.map((g,i)=>`<span class="seg ${g.label}" data-i="${i}">${esc(g.text)}</span>`).join(" ");
-  const rows=r.segments.map((g,i)=>`<tr><td class="n">${i+1}</td><td>${esc(g.text.slice(0,140))}…</td><td class="n">${g.words}</td><td class="n">${g.score.toFixed(3)}</td><td style="color:${COL[g.label]};font-weight:600">${LBL[g.label]}</td></tr>`).join("");
+  const hasText=r.segments.some(g=>g.text!=null);
+  const segs=hasText?r.segments.map((g,i)=>`<span class="seg ${g.label}" data-i="${i}">${esc(g.text)}</span>`).join(" "):"";
+  const rows=r.segments.map((g,i)=>`<tr><td class="n">${i+1}</td><td>${g.text!=null?esc(g.text.slice(0,140))+"…":`<span class="muted">segmen ${i+1}</span>`}</td><td class="n">${g.words}</td><td class="n">${g.score.toFixed(3)}</td><td style="color:${COL[g.label]};font-weight:600">${LBL[g.label]}</td></tr>`).join("");
   $("#out").innerHTML=`
   <section class="card">
     <div class="muted" style="margin-bottom:8px">${esc(r.title||"")} · ${r.words} kata · ${r.segments.length} segmen · model <b>${r.backend}</b> · window ${r.window}${r.seconds?` · ${r.seconds} s`:""}</div>
@@ -138,7 +139,7 @@ function show(r){
       <span class="muted">${r.ref_ai!=null?`selisih (lokal AI+assisted − ${esc(r.ref_name)}): <b>${(aiTot-r.ref_ai).toFixed(1)} poin</b>`:"isi % AI dari detektor lain untuk kalibrasi"}</span>
     </div>
   </section>
-  <section class="card"><h2>Teks dengan sorotan per segmen</h2><div class="doc">${segs}</div></section>
+  ${hasText?`<section class="card"><h2>Teks dengan sorotan per segmen</h2><div class="doc">${segs}</div></section>`:`<section class="card"><p class="muted">Teks dokumen tidak disimpan; riwayat ini hanya menyimpan laporan skor per segmen.</p></section>`}
   <section class="card"><h2>Rincian segmen</h2><table><tr><th>#</th><th>Awal segmen</th><th>Kata</th><th>Skor</th><th>Label</th></tr>${rows}</table>
     <p class="muted">Skor 0 = manusia, 1 = AI penuh. Hasil detektor adalah perkiraan statistik dan bisa salah; jangan dipakai sebagai satu-satunya bukti.</p></section>`;
   if(r.id) $("#refs").onclick=async()=>{const v=parseFloat($("#refv").value);if(isNaN(v))return alert("Isi % AI");

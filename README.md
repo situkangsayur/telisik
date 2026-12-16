@@ -37,11 +37,17 @@ telisik pull editlens-v3                     # download a detector's weights fro
 
 Input: pasted text, or `.txt`, `.md`, `.tex`, `.pdf`, `.docx` files. Every check is kept in a
 local history (`~/.local/share/telisik`, or `TELISIK_DATA`), and each entry can store an
-external reference score (for example from Pangram) to compare against.
+external reference score (for example from Pangram) to compare against. The history keeps only the report (scores per segment), not the document text (set `TELISIK_STORE_TEXT=1` to keep text).
 
 Window sizes: `default` is about 300 words, `medium` about 100 words. Shorter windows react
 more to local editing; the share of flagged words can change a lot with the window size, so
 always report which one was used.
+
+## For other systems
+
+Telisik exposes an HTTP/JSON API; other systems can consume it. See [docs/API.md](docs/API.md)
+for the contract and [docs/DEPLOY-nvda11.md](docs/DEPLOY-nvda11.md) for the live backend.
+An OpenAPI schema is at `/openapi.json` and an interactive console at `/docs`.
 
 ## Detectors
 
@@ -90,6 +96,8 @@ window sizes disagree on the same text. Do not use a Telisik result alone to jud
 | `TELISIK_MAX_WORDS` | `50000` | longest accepted text |
 | `TELISIK_RESERVE_GB` | `4` | VRAM kept free for activations |
 | `TELISIK_IDLE_UNLOAD_MIN` | `15` | release the model after this many idle minutes (0 = never) |
+| `TELISIK_STORE_TEXT` | `0` | `1` keeps document text in history; default stores the report only |
+| `TELISIK_CORS` | (unset) | origins allowed for browser clients, or `*` |
 
 ## Development
 

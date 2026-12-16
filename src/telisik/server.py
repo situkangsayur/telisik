@@ -15,10 +15,13 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from . import __version__, detector
+
+API_VERSION = "1"  # bumped only on a breaking change to the request/response contract
 
 DATA = Path(os.environ.get("TELISIK_DATA", Path.home() / ".local" / "share" / "telisik"))
 STATIC = Path(__file__).resolve().parent / "static"
@@ -40,7 +43,17 @@ def _idle_unloader():
 
 threading.Thread(target=_idle_unloader, daemon=True).start()
 
-app = FastAPI(title="Telisik", version=__version__)
+app = FastAPI(title="Telisik", version=__version__,
+              description="AI-generated/edited text detector. See docs/API.md for the contract.")
+
+# Allow other systems' browsers to call the API when origins are configured.
+# TELISIK_CORS: comma-separated origins, or "*" for any. Unset = same-origin only.
+_cors = os.environ.get("TELISIK_CORS", "").strip()
+if _cors:
+    app.add_middleware(CORSMiddleware,
+                       allow_origins=["*"] if _cors == "*" else [o.strip() for o in _cors.split(",")],
+                       allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+                       allow_headers=["Authorization", "Content-Type"])
 
 
 def token() -> str | None:
@@ -59,7 +72,8 @@ async def json_errors(request: Request, exc: Exception):
 @app.middleware("http")
 async def auth(request: Request, call_next):
     t = token()
-    if t and request.url.path.startswith("/api/") and request.url.path != "/api/info":
+    public = {"/api/info", "/api/health"}
+    if t and request.method != "OPTIONS" and request.url.path.startswith("/api/") and request.url.path not in public:
         got = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
         if not secrets.compare_digest(got, t):
             return JSONResponse({"detail": "token salah atau tidak ada"}, status_code=401)
@@ -102,11 +116,16 @@ def _run(text: str, title: str | None, backend: str | None, window: str) -> dict
             _last_use = time.time()
         res["seconds"] = round(time.time() - t0, 1)
     title = title or " ".join(text.split()[:10]) + "…"
+    # Store only the report, not the document: drop each segment's text unless TELISIK_STORE_TEXT=1.
+    keep_text = os.environ.get("TELISIK_STORE_TEXT") == "1"
+    stored = dict(res, text_stored=keep_text)
+    if not keep_text:
+        stored["segments"] = [{k: v for k, v in s.items() if k != "text"} for s in res["segments"]]
     with db() as con:
         cur = con.execute("insert into checks(created,title,backend,window,words,ai,assisted,human,result)"
                           " values(?,?,?,?,?,?,?,?,?)",
                           (time.time(), title, res["backend"], window, res["words"], res["share"]["ai"],
-                           res["share"]["ai_assisted"], res["share"]["human"], json.dumps(res)))
+                           res["share"]["ai_assisted"], res["share"]["human"], json.dumps(stored)))
         res["id"] = cur.lastrowid
     res["title"] = title
     return res
@@ -119,7 +138,14 @@ def index():
 
 @app.get("/api/info")
 def info():
-    return {"name": "Telisik", "version": __version__, "auth": bool(token())}
+    return {"name": "Telisik", "version": __version__, "api_version": API_VERSION,
+            "auth": bool(token()), "backends": list(detector.available_backends()),
+            "windows": list(detector.WINDOW_SIZES)}
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "api_version": API_VERSION}
 
 
 @app.get("/api/backends")
