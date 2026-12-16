@@ -23,6 +23,7 @@ import torch.nn as nn
 
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 BATCH = int(os.environ.get("TELISIK_BATCH", 16))
+RESERVE_GB = float(os.environ.get("TELISIK_RESERVE_GB", 4.0))  # VRAM left for activations
 WINDOW_SIZES = {"default": 300, "medium": 100}
 
 # --------------------------------------------------------------------------- segmentation
@@ -94,11 +95,28 @@ def place(model: nn.Module, mode: str | None = None, resident: int | str = "auto
     if DEV != "cuda":
         return model.eval()
     free = torch.cuda.mem_get_info()[0]
-    if mode == "auto" and _model_bytes(model) < free - 2 * 2**30:
+    if mode == "auto" and _model_bytes(model) < free - RESERVE_GB * 2**30:
         return model.to("cuda").eval()
     from estafet import stream_model
 
-    return stream_model(model, "cuda", resident_layers=resident).eval()
+    return stream_model(model, "cuda", resident_layers=resident, reserve_gb=RESERVE_GB).eval()
+
+
+def batched(fn, items: list, bs: int) -> list:
+    """Run ``fn`` over ``items`` in batches of ``bs``; on CUDA OOM halve the batch and retry."""
+    out: list = []
+    i = 0
+    while i < len(items):
+        try:
+            out.extend(fn(items[i:i + bs]))
+            i += bs
+        except torch.OutOfMemoryError:
+            if DEV == "cuda":
+                torch.cuda.empty_cache()
+            if bs == 1:
+                raise
+            bs = max(1, bs // 2)
+    return out
 
 
 def load_seqcls(repo: str, mode: str | None = None, **kw):
@@ -173,23 +191,25 @@ class BucketBackend(Backend):
             h.linear.weight.data.copy_(f.get_tensor("score.linear.weight"))
         m.score = h
 
-    @torch.no_grad()
     def score_batch(self, texts):
+        return batched(self._score_chunk, texts, BATCH)
+
+    @torch.no_grad()
+    def _score_chunk(self, chunk):
         out = []
         dev = "cuda" if DEV == "cuda" else "cpu"
-        for i in range(0, len(texts), BATCH):
-            chunk = [t.lower() if self.lowercase else t for t in texts[i:i + BATCH]]
-            e = self.tok(chunk, truncation=True, max_length=1024, padding=True, return_tensors="pt").to(dev)
-            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=DEV == "cuda"):
-                p = self.m(**e).logits.float().softmax(-1)
-            k = p.shape[-1]
-            scores = (p @ torch.arange(k, device=p.device, dtype=p.dtype)) / (k - 1)
-            for s, b in zip(scores.tolist(), p.argmax(-1).tolist()):
-                if self.label_rule == "argmax":
-                    lab = "ai" if b == k - 1 else ("ai_assisted" if b > 0 else "human")
-                else:  # thresholds halfway between buckets on the normalized score
-                    lab = "ai" if s >= 1 - 1 / (2 * (k - 1)) else ("ai_assisted" if s >= 1 / (2 * (k - 1)) else "human")
-                out.append((round(s, 4), lab))
+        chunk = [t.lower() if self.lowercase else t for t in chunk]
+        e = self.tok(chunk, truncation=True, max_length=1024, padding=True, return_tensors="pt").to(dev)
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=DEV == "cuda"):
+            p = self.m(**e).logits.float().softmax(-1)
+        k = p.shape[-1]
+        scores = (p @ torch.arange(k, device=p.device, dtype=p.dtype)) / (k - 1)
+        for s, b in zip(scores.tolist(), p.argmax(-1).tolist()):
+            if self.label_rule == "argmax":
+                lab = "ai" if b == k - 1 else ("ai_assisted" if b > 0 else "human")
+            else:  # thresholds halfway between buckets on the normalized score
+                lab = "ai" if s >= 1 - 1 / (2 * (k - 1)) else ("ai_assisted" if s >= 1 / (2 * (k - 1)) else "human")
+            out.append((round(s, 4), lab))
         return out
 
 
@@ -226,22 +246,23 @@ class EditLensOfficialBackend(Backend):
         merged = PeftModel.from_pretrained(base, self.ADAPTER).merge_and_unload()
         self.m = place(merged)
 
-    @torch.no_grad()
     def score_batch(self, texts):
+        return batched(self._score_chunk, texts, BATCH)
+
+    @torch.no_grad()
+    def _score_chunk(self, chunk):
         out = []
-        for i in range(0, len(texts), BATCH):
-            e = self.tok(texts[i:i + BATCH], truncation=True, max_length=1024, padding=True,
-                         return_tensors="pt").to(DEV)
-            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=DEV == "cuda"):
-                lg = self.m(**e).logits.float()
-            if self.n_out == 1:
-                scores = lg[:, 0].clamp(0, 1)
-            else:
-                p = lg.softmax(-1)
-                scores = p @ ((torch.arange(self.n_out, device=p.device) + 0.5) / self.n_out)
-            for s in scores.tolist():
-                lab = "ai" if s >= self.T_AI else ("ai_assisted" if s >= self.T_HUMAN else "human")
-                out.append((round(s, 4), lab))
+        e = self.tok(chunk, truncation=True, max_length=1024, padding=True, return_tensors="pt").to(DEV)
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=DEV == "cuda"):
+            lg = self.m(**e).logits.float()
+        if self.n_out == 1:
+            scores = lg[:, 0].clamp(0, 1)
+        else:
+            p = lg.softmax(-1)
+            scores = p @ ((torch.arange(self.n_out, device=p.device) + 0.5) / self.n_out)
+        for s in scores.tolist():
+            lab = "ai" if s >= self.T_AI else ("ai_assisted" if s >= self.T_HUMAN else "human")
+            out.append((round(s, 4), lab))
         return out
 
 
@@ -284,28 +305,29 @@ class BinocularsBackend(Backend):
             if DEV == "cuda":
                 torch.cuda.empty_cache()
 
-    @torch.no_grad()
     def raw_scores(self, texts: list[str]) -> list[float]:
+        return batched(self._raw_chunk, texts, max(1, BATCH // 4))
+
+    @torch.no_grad()
+    def _raw_chunk(self, chunk: list[str]) -> list[float]:
         out: list[float] = []
-        bs = max(1, BATCH // 4)
-        for i in range(0, len(texts), bs):
-            e = self.tok(texts[i:i + bs], truncation=True, max_length=self.MAX_TOKENS, padding=True,
-                         return_tensors="pt").to(DEV)
-            ids, mask = e["input_ids"], e["attention_mask"]
-            # one forward per model for the whole batch (weights cross PCIe once); logits stay bf16
-            obs = self.models[0](input_ids=ids, attention_mask=mask).logits[:, :-1]
-            perf = self.models[1](input_ids=ids, attention_mask=mask).logits[:, :-1]
-            for r in range(ids.shape[0]):  # float32 math row by row keeps VRAM small
-                m = mask[r, 1:].bool()
-                tgt = ids[r, 1:][m]
-                perf_logp = perf[r][m].float().log_softmax(-1)
-                # log-perplexity of the text under the performer
-                log_ppl = -perf_logp.gather(-1, tgt.unsqueeze(-1)).mean()
-                # cross-perplexity: observer distribution scored by the performer
-                log_xppl = -(obs[r][m].float().softmax(-1) * perf_logp).sum(-1).mean()
-                out.append((log_ppl / log_xppl).item())
-                del perf_logp
-            del obs, perf
+        e = self.tok(chunk, truncation=True, max_length=self.MAX_TOKENS, padding=True,
+                     return_tensors="pt").to(DEV)
+        ids, mask = e["input_ids"], e["attention_mask"]
+        # one forward per model for the whole batch (weights cross PCIe once); logits stay bf16
+        obs = self.models[0](input_ids=ids, attention_mask=mask).logits[:, :-1]
+        perf = self.models[1](input_ids=ids, attention_mask=mask).logits[:, :-1]
+        for r in range(ids.shape[0]):  # float32 math row by row keeps VRAM small
+            m = mask[r, 1:].bool()
+            tgt = ids[r, 1:][m]
+            perf_logp = perf[r][m].float().log_softmax(-1)
+            # log-perplexity of the text under the performer
+            log_ppl = -perf_logp.gather(-1, tgt.unsqueeze(-1)).mean()
+            # cross-perplexity: observer distribution scored by the performer
+            log_xppl = -(obs[r][m].float().softmax(-1) * perf_logp).sum(-1).mean()
+            out.append((log_ppl / log_xppl).item())
+            del perf_logp
+        del obs, perf
         return out
 
     def score_batch(self, texts):
@@ -344,15 +366,14 @@ class DesklibBackend(Backend):
         self.tok = AutoTokenizer.from_pretrained(self.REPO)
         self.m = _M.from_pretrained(self.REPO).to(DEV).eval()
 
-    @torch.no_grad()
     def score_batch(self, texts):
-        out = []
-        for i in range(0, len(texts), BATCH):
-            e = self.tok(texts[i:i + BATCH], truncation=True, max_length=768, padding=True,
-                         return_tensors="pt").to(DEV)
-            for s in torch.sigmoid(self.m(e["input_ids"], e["attention_mask"]))[:, 0].tolist():
-                out.append((round(s, 4), "ai" if s >= 0.9 else ("ai_assisted" if s >= 0.5 else "human")))
-        return out
+        return batched(self._score_chunk, texts, BATCH)
+
+    @torch.no_grad()
+    def _score_chunk(self, chunk):
+        e = self.tok(chunk, truncation=True, max_length=768, padding=True, return_tensors="pt").to(DEV)
+        return [(round(s, 4), "ai" if s >= 0.9 else ("ai_assisted" if s >= 0.5 else "human"))
+                for s in torch.sigmoid(self.m(e["input_ids"], e["attention_mask"]))[:, 0].tolist()]
 
 
 class DummyBackend(Backend):

@@ -154,7 +154,9 @@ async function run(body,isFile){
   const b=$("#go");b.disabled=true;b.innerHTML=`<span class="spin"></span>Memeriksa…`;
   try{
     const r=await api(isFile?"/api/check-file":"/api/check",isFile?{method:"POST",body}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-    const j=await r.json(); if(!r.ok) throw new Error(j.detail||r.statusText);
+    const raw=await r.text(); let j;
+    try{ j=JSON.parse(raw); }catch(_){ throw new Error(`server ${r.status}: ${raw.slice(0,120)}`); }
+    if(!r.ok) throw new Error(j.detail||r.statusText);
     current=j.id; show(j); loadHist();
   }catch(e){alert("Gagal: "+e.message)}
   finally{b.disabled=false;b.textContent="Cek teks"}

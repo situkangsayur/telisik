@@ -32,6 +32,15 @@ def token() -> str | None:
     return os.environ.get("TELISIK_TOKEN") or None
 
 
+@app.exception_handler(Exception)
+async def json_errors(request: Request, exc: Exception):
+    import logging
+    logging.getLogger("telisik").exception("request failed")
+    msg = "GPU kehabisan memori; coba lagi atau pakai window lebih kecil." if "out of memory" in str(exc).lower() \
+        else f"Kesalahan server: {type(exc).__name__}"
+    return JSONResponse({"detail": msg}, status_code=500)
+
+
 @app.middleware("http")
 async def auth(request: Request, call_next):
     t = token()
