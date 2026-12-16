@@ -77,6 +77,7 @@ class Segment:
     words: int
     score: float
     label: str  # human | ai_assisted | ai
+    raw: float | None = None  # detector-specific raw value (e.g. the Binoculars ratio)
 
 
 # --------------------------------------------------------------------------- loading
@@ -84,8 +85,11 @@ def _model_bytes(model: nn.Module) -> int:
     return sum(p.numel() * p.element_size() for p in model.parameters())
 
 
-def place(model: nn.Module, mode: str | None = None) -> nn.Module:
-    """Put a CPU-loaded bf16 model on the GPU, streaming it with estafet when it does not fit."""
+def place(model: nn.Module, mode: str | None = None, resident: int | str = "auto") -> nn.Module:
+    """Put a CPU-loaded bf16 model on the GPU, streaming it with estafet when it does not fit.
+
+    ``resident`` is passed to estafet; backends that keep two models use 0 so that both fit.
+    """
     mode = mode or os.environ.get("TELISIK_LOAD", "auto")
     if DEV != "cuda":
         return model.eval()
@@ -94,7 +98,7 @@ def place(model: nn.Module, mode: str | None = None) -> nn.Module:
         return model.to("cuda").eval()
     from estafet import stream_model
 
-    return stream_model(model, "cuda", resident_layers="auto").eval()
+    return stream_model(model, "cuda", resident_layers=resident).eval()
 
 
 def load_seqcls(repo: str, mode: str | None = None, **kw):
@@ -241,6 +245,80 @@ class EditLensOfficialBackend(Backend):
         return out
 
 
+class BinocularsBackend(Backend):
+    """Zero-shot detector from Hans et al., ICML 2024 (arXiv:2401.12070).
+
+    Two related causal LMs read the same text. The score is the log-perplexity of the text under
+    the performer divided by the cross-perplexity between observer and performer (how surprised
+    the performer is, on average, by the observer's next-token distribution). Machine text has a
+    low ratio. No training data is involved, so it does not depend on which generators a
+    classifier has seen. Both models are streamed from CPU RAM with estafet when needed.
+
+    Labels: raw score below 0.8536 (published low-false-positive threshold) -> ai; between that
+    and 0.9015 (published best-accuracy threshold) -> ai_assisted, read as a borderline zone;
+    above -> human. The displayed score is 1 / (1 + exp((raw - 0.9015) / 0.03)), so 0.5 sits on
+    the accuracy threshold; the raw ratio is kept in the segment as ``raw``.
+    """
+
+    name = "binoculars"
+    OBSERVER = os.environ.get("TELISIK_BINO_OBSERVER", "tiiuae/falcon-7b")
+    PERFORMER = os.environ.get("TELISIK_BINO_PERFORMER", "tiiuae/falcon-7b-instruct")
+    T_LOW_FPR = float(os.environ.get("TELISIK_BINO_T_LOW_FPR", 0.8536))
+    T_ACC = float(os.environ.get("TELISIK_BINO_T_ACC", 0.9015))
+    MAX_TOKENS = 512
+    description = f"Binoculars zero-shot ({OBSERVER} / {PERFORMER})"
+
+    def __init__(self):
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from transformers.utils import logging as hf_logging
+
+        hf_logging.set_verbosity_error()
+        self.tok = AutoTokenizer.from_pretrained(self.OBSERVER)
+        if self.tok.pad_token is None:
+            self.tok.pad_token = self.tok.eos_token
+        self.tok.padding_side = "right"
+        self.models = []
+        for repo in (self.OBSERVER, self.PERFORMER):
+            m = AutoModelForCausalLM.from_pretrained(repo, dtype=torch.bfloat16, device_map="cpu")
+            self.models.append(place(m, "stream", resident=0))
+            if DEV == "cuda":
+                torch.cuda.empty_cache()
+
+    @torch.no_grad()
+    def raw_scores(self, texts: list[str]) -> list[float]:
+        out: list[float] = []
+        bs = max(1, BATCH // 4)
+        for i in range(0, len(texts), bs):
+            e = self.tok(texts[i:i + bs], truncation=True, max_length=self.MAX_TOKENS, padding=True,
+                         return_tensors="pt").to(DEV)
+            ids, mask = e["input_ids"], e["attention_mask"]
+            # one forward per model for the whole batch (weights cross PCIe once); logits stay bf16
+            obs = self.models[0](input_ids=ids, attention_mask=mask).logits[:, :-1]
+            perf = self.models[1](input_ids=ids, attention_mask=mask).logits[:, :-1]
+            for r in range(ids.shape[0]):  # float32 math row by row keeps VRAM small
+                m = mask[r, 1:].bool()
+                tgt = ids[r, 1:][m]
+                perf_logp = perf[r][m].float().log_softmax(-1)
+                # log-perplexity of the text under the performer
+                log_ppl = -perf_logp.gather(-1, tgt.unsqueeze(-1)).mean()
+                # cross-perplexity: observer distribution scored by the performer
+                log_xppl = -(obs[r][m].float().softmax(-1) * perf_logp).sum(-1).mean()
+                out.append((log_ppl / log_xppl).item())
+                del perf_logp
+            del obs, perf
+        return out
+
+    def score_batch(self, texts):
+        import math
+
+        res = []
+        for b in self.raw_scores(texts):
+            s = 1 / (1 + math.exp((b - self.T_ACC) / 0.03))
+            lab = "ai" if b < self.T_LOW_FPR else ("ai_assisted" if b < self.T_ACC else "human")
+            res.append((round(s, 4), lab, round(b, 4)))
+        return res
+
+
 class DesklibBackend(Backend):
     name = "desklib"
     REPO = "desklib/ai-text-detector-v1.01"
@@ -306,9 +384,12 @@ REGISTRY = {
                                   "reneeice/editlens-qwen3-4b-repro (EditLens reproduction, 2.4k examples)",
                                   lowercase=True, label_rule="threshold"),
         check=("reneeice/editlens-qwen3-4b-repro", "model.safetensors.index.json")),
+    "binoculars": dict(cls=BinocularsBackend,
+                       check=(BinocularsBackend.PERFORMER, "model.safetensors.index.json"),
+                       also=(BinocularsBackend.OBSERVER, "model.safetensors.index.json")),
     "desklib": dict(cls=DesklibBackend, check=(DesklibBackend.REPO, "config.json")),
 }
-ORDER = ["editlens", "editlens-v3", "editlens-repro-4b", "desklib"]
+ORDER = ["editlens", "editlens-v3", "editlens-repro-4b", "binoculars", "desklib"]
 _loaded: dict[str, Backend] = {}
 _gated_ok: dict[str, bool] = {}
 
@@ -325,7 +406,7 @@ def available_backends() -> dict[str, str]:
     for name in ORDER:
         spec = REGISTRY[name]
         repo, fn = spec["check"]
-        ok = _cached(repo, fn)
+        ok = _cached(repo, fn) and (not spec.get("also") or _cached(*spec["also"]))
         if not ok and spec.get("gated"):
             if name not in _gated_ok:
                 try:
@@ -355,7 +436,8 @@ def analyze(text: str, backend: str, window: str = "default") -> dict:
     be = get_backend(backend)
     wins = make_windows(text, WINDOW_SIZES.get(window, 300))
     scored = be.score_batch(wins)
-    segs = [Segment(text=w, words=len(w.split()), score=s, label=lab) for w, (s, lab) in zip(wins, scored)]
+    segs = [Segment(text=w, words=len(w.split()), score=t[0], label=t[1], raw=t[2] if len(t) > 2 else None)
+            for w, t in zip(wins, scored)]
     total = sum(x.words for x in segs) or 1
     share = {k: round(100 * sum(x.words for x in segs if x.label == k) / total, 1)
              for k in ("ai", "ai_assisted", "human")}

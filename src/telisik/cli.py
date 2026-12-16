@@ -30,10 +30,14 @@ def main(argv=None) -> None:
         desktop()
     elif a.cmd == "serve":
         import os
+        import secrets
 
         import uvicorn
         if a.host not in ("127.0.0.1", "localhost") and not os.environ.get("TELISIK_TOKEN"):
-            print("Peringatan: server terbuka ke jaringan tanpa TELISIK_TOKEN.", file=sys.stderr)
+            os.environ["TELISIK_TOKEN"] = secrets.token_urlsafe(18)
+            print("Server terbuka ke jaringan; token dibuat untuk sesi ini.", file=sys.stderr)
+        if os.environ.get("TELISIK_TOKEN") and a.host not in ("127.0.0.1", "localhost"):
+            print(f"Buka: http://{a.host}:{a.port}/#token={os.environ['TELISIK_TOKEN']}", file=sys.stderr)
         uvicorn.run("telisik.server:app", host=a.host, port=a.port)
     elif a.cmd == "models":
         from .detector import available_backends
@@ -52,7 +56,8 @@ def main(argv=None) -> None:
         print(r["verdict"])
         if a.segments:
             for i, g in enumerate(r["segments"], 1):
-                print(f"{i:3d} {g['score']:.3f} {LBL[g['label']]:13s} {g['words']:4d} kata  {g['text'][:90]}…")
+                raw = f" raw {g['raw']:.4f}" if g.get("raw") is not None else ""
+                print(f"{i:3d} {g['score']:.3f}{raw} {LBL[g['label']]:13s} {g['words']:4d} kata  {g['text'][:90]}…")
         if a.json:
             Path(a.json).write_text(json.dumps(r, ensure_ascii=False, indent=1))
 

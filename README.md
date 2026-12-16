@@ -28,7 +28,7 @@ in a Chrome/Chromium app window or the default browser.
 ```bash
 telisik desktop                              # desktop app
 telisik serve                                # web app on http://127.0.0.1:8765
-TELISIK_TOKEN=<secret> telisik serve --host 0.0.0.0   # web app for a team
+telisik serve --host <lan-or-vpn-address>  # web app for a team; prints a token link
 telisik check paper.pdf --window medium --segments    # terminal
 telisik models                               # detectors available on this machine
 ```
@@ -48,6 +48,7 @@ always report which one was used.
 | `editlens` | official EditLens checkpoint (Llama-3.2-3B + adapter), gated | regression score, thresholds 0.039 / 0.960 | CC BY-NC-SA 4.0 |
 | `editlens-v3` | EditLens recipe on Qwen3-4B, 75k examples, 2026 generators | 4 buckets, label from argmax | CC BY-NC-SA 4.0 |
 | `editlens-repro-4b` | EditLens reproduction on Qwen3-4B, 2.4k examples | 4 buckets, thresholds 1/6 and 5/6 | Apache-2.0 |
+| `binoculars` | zero-shot ratio of two causal LMs (Falcon-7B / Falcon-7B-Instruct, streamed with estafet) | thresholds 0.8536 / 0.9015 on the raw ratio | Apache-2.0 |
 | `desklib` | DeBERTa-v3 binary classifier | probability | see model card |
 
 Telisik picks the best detector that is available. Download a detector once with
@@ -66,7 +67,8 @@ on the GPU (smaller, but scores shift). All windows of a document are scored in 
 
 Measured on an RTX 3060 Ti (8 GB) with 46 GB RAM, `editlens-v3` in bf16 (8 GB, streamed),
 on a 1,909-word text: 6 windows (default) in about 25 s and 17 windows (medium) in about
-18 s, including model loading.
+18 s, including model loading. `binoculars` streams two 7B models (28 GB of bf16 weights)
+through the same 8 GB card: 6 windows in 6.5 s with 3.7 GB peak VRAM, after a 100 s load.
 
 ## Reading the result
 

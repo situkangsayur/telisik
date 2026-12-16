@@ -145,7 +145,7 @@ function show(r){
     await api(`/api/history/${r.id}/reference`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ref_name:$("#refn").value||"Pangram",ref_ai:v})});
     show(await (await api("/api/history/"+r.id)).json());loadHist();};
   document.querySelectorAll(".seg").forEach(e=>{
-    e.onmousemove=ev=>{const g=r.segments[+e.dataset.i];const t=$("#tip");t.style.display="block";t.style.left=ev.clientX+12+"px";t.style.top=ev.clientY+12+"px";t.textContent=`${LBL[g.label]} · skor ${g.score.toFixed(3)} · ${g.words} kata`;};
+    e.onmousemove=ev=>{const g=r.segments[+e.dataset.i];const t=$("#tip");t.style.display="block";t.style.left=ev.clientX+12+"px";t.style.top=ev.clientY+12+"px";t.textContent=`${LBL[g.label]} · skor ${g.score.toFixed(3)}${g.raw!=null?` (raw ${g.raw.toFixed(4)})`:""} · ${g.words} kata`;};
     e.onmouseleave=()=>$("#tip").style.display="none";
   });
   $("#out").scrollIntoView({behavior:"smooth"});
