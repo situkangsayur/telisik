@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "telisik"
+version = "0.1.0"
+description = "Check how much of a text was generated or edited by AI, on your own GPU (desktop and web)"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Hendri Karisma" }]
+dependencies = [
+  "torch>=2.1",
+  "transformers>=4.45",
+  "safetensors",
+  "huggingface_hub",
+  "peft>=0.11",
+  "bitsandbytes",
+  "fastapi>=0.110",
+  "uvicorn[standard]",
+  "python-multipart",
+  "pypdf",
+  "python-docx",
+  "brotli>=1.2",
+  "estafet @ git+https://github.com/situkangsayur/estafet.git",
+]
+
+[project.optional-dependencies]
+desktop = ["pywebview>=5"]
+test = ["pytest>=7", "httpx"]
+
+[project.scripts]
+telisik = "telisik.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/situkangsayur/telisik"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+telisik = ["static/*"]

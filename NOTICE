@@ -1,0 +1,18 @@
+Telisik
+Copyright 2026 Hendri Karisma
+https://github.com/situkangsayur/telisik
+
+Any redistribution of this software or of a work derived from it, in source or
+binary form, must keep this NOTICE file, including the project name "Telisik",
+its author, and the URL above, so that the origin of the work stays visible.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE). Under Section 6 of
+that license, the name "Telisik" and the author's name may not be used to endorse
+or promote derived products without prior written permission, beyond what is
+needed to describe the origin of the work and to reproduce this NOTICE.
+
+This license covers the Telisik source code only. Detector model weights are
+downloaded separately from their publishers and remain under their own licenses;
+see README.md.
+
+Telisik uses estafet (https://github.com/situkangsayur/estafet, Apache-2.0).

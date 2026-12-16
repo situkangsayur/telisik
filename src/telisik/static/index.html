@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telisik</title>
+<style>
+  :root{
+    --bg:#f6f6f4; --panel:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e4e3de;
+    --ai:#d1495b; --ai-bg:#fbe3e6; --as:#e0a030; --as-bg:#fcf0d6; --hu:#2f8f6b; --hu-bg:#e1f2ea;
+    --accent:#1d1d1b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg);display:flex;height:100vh}
+  aside{width:280px;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column}
+  aside h1{font-size:16px;margin:0;padding:18px 18px 6px}
+  aside .sub{color:var(--muted);font-size:12px;padding:0 18px 12px;border-bottom:1px solid var(--line)}
+  #new{margin:12px 18px;padding:9px;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:8px;cursor:pointer;font-weight:600}
+  #hist{overflow:auto;flex:1}
+  .h{padding:10px 18px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:10px;align-items:center}
+  .h:hover,.h.on{background:#f1f0ec}
+  .h .t{flex:1;min-width:0}
+  .h .t div:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+  .h .t div:last-child{font-size:11px;color:var(--muted)}
+  .pill{font-size:12px;font-weight:700;padding:2px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
+  main{flex:1;overflow:auto;padding:28px 36px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;max-width:980px;margin:0 auto 18px}
+  textarea{width:100%;min-height:300px;border:1px solid var(--line);border-radius:8px;padding:12px;font:14px/1.55 Georgia,serif;resize:vertical}
+  .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}
+  select,input[type=text]{padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;font:inherit}
+  input[type=text]{flex:1;min-width:200px}
+  button.go{padding:9px 20px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+  button.go:disabled{opacity:.5;cursor:wait}
+  .muted{color:var(--muted);font-size:13px}
+  .drop{border:1px dashed #c9c8c2;border-radius:8px;padding:10px 14px;color:var(--muted);font-size:13px;cursor:pointer}
+  .big{display:flex;gap:28px;align-items:center;flex-wrap:wrap}
+  .pct{font-size:54px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .verdict{font-size:18px;font-weight:600}
+  .bar{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:16px 0 8px;background:#eee}
+  .bar div{height:100%}
+  .legend{display:flex;gap:18px;font-size:13px;flex-wrap:wrap}
+  .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:var(--c)}
+  .doc{font:15.5px/1.75 Georgia,serif;white-space:pre-wrap}
+  .seg{border-radius:4px;padding:1px 0;cursor:help;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+  .seg.ai{background:var(--ai-bg);border-bottom:2px solid var(--ai)}
+  .seg.ai_assisted{background:var(--as-bg);border-bottom:2px solid var(--as)}
+  .seg.human{background:transparent}
+  .seg:hover{outline:1px solid #999}
+  #tip{position:fixed;pointer-events:none;background:#1d1d1b;color:#fff;font-size:12px;padding:6px 9px;border-radius:6px;display:none;z-index:9}
+  .warn{background:#fff8e6;border:1px solid #f0d48a;border-radius:8px;padding:10px 14px;font-size:13px}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes s{to{transform:rotate(360deg)}}
+  h2{font-size:15px;margin:0 0 12px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  th{color:var(--muted);font-weight:600}
+  td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Telisik</h1>
+  <div class="sub">Periksa porsi teks yang dibuat atau disunting AI. Diproses di GPU sendiri.</div>
+  <button id="new">+ Pengecekan baru</button>
+  <div id="hist"></div>
+</aside>
+<main>
+  <section id="input" class="card">
+    <h2>Tempel teks atau unggah berkas</h2>
+    <textarea id="text" placeholder="Tempel teks di sini (minimal 50 kata)…"></textarea>
+    <div class="row">
+      <input type="text" id="title" placeholder="Judul (opsional)">
+      <label class="drop" id="dropl">Unggah .txt / .docx / .pdf / .tex<input type="file" id="file" accept=".txt,.md,.tex,.pdf,.docx" hidden></label>
+    </div>
+    <div class="row">
+      <label class="muted">Model <select id="backend"></select></label>
+      <label class="muted">Window <select id="window">
+        <option value="default">default (~300 kata)</option>
+        <option value="medium">medium (~100 kata)</option>
+      </select></label>
+      <span class="muted" id="wc">0 kata</span>
+      <span style="flex:1"></span>
+      <button class="go" id="go">Cek teks</button>
+    </div>
+    <div class="row" id="bwarn"></div>
+  </section>
+  <div id="out"></div>
+</main>
+<div id="tip"></div>
+<script>
+const $=s=>document.querySelector(s);
+const LBL={ai:"AI-generated",ai_assisted:"AI-assisted",human:"Human"};
+const COL={ai:"var(--ai)",ai_assisted:"var(--as)",human:"var(--hu)"};
+const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+let current=null;
+let TOKEN=(location.hash.match(/token=([^&]+)/)||[])[1]||localStorage.getItem("telisik_token")||"";
+if(location.hash.includes("token=")){history.replaceState(null,"",location.pathname);}
+async function api(url,opt={}){
+  opt.headers=Object.assign({},opt.headers||{},TOKEN?{Authorization:"Bearer "+TOKEN}:{});
+  let r=await fetch(url,opt);
+  if(r.status===401){TOKEN=prompt("Token akses Telisik:")||"";localStorage.setItem("telisik_token",TOKEN);
+    opt.headers.Authorization="Bearer "+TOKEN;r=await fetch(url,opt);}
+  return r;
+}
+
+async function loadBackends(){
+  const b=await (await api("/api/backends")).json();
+  $("#backend").innerHTML=Object.entries(b).map(([k,v])=>`<option value="${k}" title="${esc(v)}">${k}</option>`).join("");
+  if(!Object.keys(b).length) $("#bwarn").innerHTML=`<div class="warn">Belum ada model di mesin ini. Lihat README untuk mengunduh model.</div>`;
+  else if(!b.editlens) $("#bwarn").innerHTML=`<div class="muted">Checkpoint resmi EditLens belum diakses; dipakai model terbaik yang tersedia (<b>${Object.keys(b)[0]}</b>).</div>`;
+}
+async function loadHist(){
+  const h=await (await api("/api/history")).json();
+  $("#hist").innerHTML=h.map(x=>{
+    const ai=x.ai+x.assisted, c=x.ai>=50?COL.ai:(ai>=50?COL.ai_assisted:COL.human);
+    return `<div class="h ${current===x.id?"on":""}" data-id="${x.id}"><div class="t"><div>${esc(x.title||"(tanpa judul)")}</div>
+      <div>${new Date(x.created*1000).toLocaleString("id-ID")} · ${x.words} kata · ${x.backend}/${x.window}${x.ref_ai!=null?` · ${esc(x.ref_name)} ${x.ref_ai}%`:""}</div></div>
+      <span class="pill" style="color:${c};border:1px solid ${c}">${Math.round(x.ai)}%</span></div>`}).join("")||`<div class="muted" style="padding:18px">Belum ada riwayat.</div>`;
+  document.querySelectorAll(".h").forEach(e=>e.onclick=async()=>{current=+e.dataset.id;show(await (await api("/api/history/"+current)).json());loadHist();});
+}
+function show(r){
+  const s=r.share, aiTot=s.ai+s.ai_assisted;
+  const main=s.ai>=50?"ai":(aiTot>=50?"ai_assisted":"human");
+  const segs=r.segments.map((g,i)=>`<span class="seg ${g.label}" data-i="${i}">${esc(g.text)}</span>`).join(" ");
+  const rows=r.segments.map((g,i)=>`<tr><td class="n">${i+1}</td><td>${esc(g.text.slice(0,140))}…</td><td class="n">${g.words}</td><td class="n">${g.score.toFixed(3)}</td><td style="color:${COL[g.label]};font-weight:600">${LBL[g.label]}</td></tr>`).join("");
+  $("#out").innerHTML=`
+  <section class="card">
+    <div class="muted" style="margin-bottom:8px">${esc(r.title||"")} · ${r.words} kata · ${r.segments.length} segmen · model <b>${r.backend}</b> · window ${r.window}${r.seconds?` · ${r.seconds} s`:""}</div>
+    <div class="big"><div class="pct" style="color:${COL[main]}">${Math.round(main==="human"?s.human:(main==="ai"?s.ai:aiTot))}%</div>
+      <div><div class="verdict">${esc(r.verdict)}</div><div class="muted">${main==="human"?"teks manusia":main==="ai"?"teks AI":"teks AI atau dibantu AI"} (porsi kata)</div></div></div>
+    <div class="bar"><div style="width:${s.ai}%;background:var(--ai)"></div><div style="width:${s.ai_assisted}%;background:var(--as)"></div><div style="width:${s.human}%;background:var(--hu)"></div></div>
+    <div class="legend"><span style="--c:var(--ai)">AI-generated ${s.ai}%</span><span style="--c:var(--as)">AI-assisted ${s.ai_assisted}%</span><span style="--c:var(--hu)">Human ${s.human}%</span><span class="muted">skor rata-rata ${r.mean_score.toFixed(3)}</span></div>
+    <div class="row" style="border-top:1px solid var(--line);padding-top:12px;margin-top:14px">
+      <span class="muted">Pembanding eksternal:</span>
+      <input type="text" id="refn" value="${esc(r.ref_name||"Pangram")}" style="flex:0 0 120px;min-width:0">
+      <input type="number" id="refv" min="0" max="100" step="0.1" value="${r.ref_ai??""}" placeholder="% AI" style="width:90px;padding:7px 9px;border:1px solid var(--line);border-radius:7px">
+      <button class="go" id="refs" style="padding:7px 14px">Simpan</button>
+      <span class="muted">${r.ref_ai!=null?`selisih (lokal AI+assisted − ${esc(r.ref_name)}): <b>${(aiTot-r.ref_ai).toFixed(1)} poin</b>`:"isi % AI dari detektor lain untuk kalibrasi"}</span>
+    </div>
+  </section>
+  <section class="card"><h2>Teks dengan sorotan per segmen</h2><div class="doc">${segs}</div></section>
+  <section class="card"><h2>Rincian segmen</h2><table><tr><th>#</th><th>Awal segmen</th><th>Kata</th><th>Skor</th><th>Label</th></tr>${rows}</table>
+    <p class="muted">Skor 0 = manusia, 1 = AI penuh. Hasil detektor adalah perkiraan statistik dan bisa salah; jangan dipakai sebagai satu-satunya bukti.</p></section>`;
+  if(r.id) $("#refs").onclick=async()=>{const v=parseFloat($("#refv").value);if(isNaN(v))return alert("Isi % AI");
+    await api(`/api/history/${r.id}/reference`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ref_name:$("#refn").value||"Pangram",ref_ai:v})});
+    show(await (await api("/api/history/"+r.id)).json());loadHist();};
+  document.querySelectorAll(".seg").forEach(e=>{
+    e.onmousemove=ev=>{const g=r.segments[+e.dataset.i];const t=$("#tip");t.style.display="block";t.style.left=ev.clientX+12+"px";t.style.top=ev.clientY+12+"px";t.textContent=`${LBL[g.label]} · skor ${g.score.toFixed(3)} · ${g.words} kata`;};
+    e.onmouseleave=()=>$("#tip").style.display="none";
+  });
+  $("#out").scrollIntoView({behavior:"smooth"});
+}
+async function run(body,isFile){
+  const b=$("#go");b.disabled=true;b.innerHTML=`<span class="spin"></span>Memeriksa…`;
+  try{
+    const r=await api(isFile?"/api/check-file":"/api/check",isFile?{method:"POST",body}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const j=await r.json(); if(!r.ok) throw new Error(j.detail||r.statusText);
+    current=j.id; show(j); loadHist();
+  }catch(e){alert("Gagal: "+e.message)}
+  finally{b.disabled=false;b.textContent="Cek teks"}
+}
+$("#text").oninput=()=>$("#wc").textContent=($("#text").value.trim().split(/\s+/).filter(Boolean).length)+" kata";
+$("#go").onclick=()=>run({text:$("#text").value,title:$("#title").value||null,backend:$("#backend").value,window:$("#window").value});
+$("#file").onchange=()=>{const f=$("#file").files[0];if(!f)return;const fd=new FormData();fd.append("file",f);fd.append("backend",$("#backend").value);fd.append("window",$("#window").value);run(fd,true);$("#file").value="";};
+$("#new").onclick=()=>{current=null;$("#out").innerHTML="";$("#text").value="";$("#title").value="";$("#wc").textContent="0 kata";loadHist();window.scrollTo(0,0)};
+loadBackends();loadHist();
+</script>
+</body>
+</html>
