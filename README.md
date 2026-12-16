@@ -97,6 +97,7 @@ window sizes disagree on the same text. Do not use a Telisik result alone to jud
 | `TELISIK_RESERVE_GB` | `4` | VRAM kept free for activations |
 | `TELISIK_IDLE_UNLOAD_MIN` | `15` | release the model after this many idle minutes (0 = never) |
 | `TELISIK_STORE_TEXT` | `0` | `1` keeps document text in history; default stores the report only |
+| `TELISIK_QUANT` | `none` | `int8` stores streamed weights as int8 in RAM (estafet), fitting a ~2x larger model |
 | `TELISIK_CORS` | (unset) | origins allowed for browser clients, or `*` |
 
 ## Development

@@ -92,14 +92,15 @@ def place(model: nn.Module, mode: str | None = None, resident: int | str = "auto
     ``resident`` is passed to estafet; backends that keep two models use 0 so that both fit.
     """
     mode = mode or os.environ.get("TELISIK_LOAD", "auto")
+    quant = os.environ.get("TELISIK_QUANT", "none")  # none | int8; int8 fits a ~2x larger model
     if DEV != "cuda":
         return model.eval()
     free = torch.cuda.mem_get_info()[0]
-    if mode == "auto" and _model_bytes(model) < free - RESERVE_GB * 2**30:
+    if mode == "auto" and quant == "none" and _model_bytes(model) < free - RESERVE_GB * 2**30:
         return model.to("cuda").eval()
     from estafet import stream_model
 
-    return stream_model(model, "cuda", resident_layers=resident, reserve_gb=RESERVE_GB).eval()
+    return stream_model(model, "cuda", resident_layers=resident, reserve_gb=RESERVE_GB, quant=quant).eval()
 
 
 def batched(fn, items: list, bs: int) -> list:
