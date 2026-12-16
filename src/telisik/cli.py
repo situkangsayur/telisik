@@ -22,7 +22,10 @@ def main(argv=None) -> None:
     c.add_argument("--window", default="default", choices=["default", "medium"])
     c.add_argument("--segments", action="store_true")
     c.add_argument("--json")
-    sub.add_parser("models", help="daftar model yang tersedia di mesin ini")
+    m = sub.add_parser("models", help="daftar model deteksi")
+    m.add_argument("--all", action="store_true", help="tampilkan semua model yang dikenal, termasuk yang belum diunduh")
+    pl = sub.add_parser("pull", help="unduh bobot sebuah model dari Hugging Face")
+    pl.add_argument("model", help="nama model, mis. editlens-v3 (lihat: telisik models --all)")
     a = ap.parse_args(argv)
 
     if a.cmd == "desktop":
@@ -40,9 +43,24 @@ def main(argv=None) -> None:
             print(f"Buka: http://{a.host}:{a.port}/#token={os.environ['TELISIK_TOKEN']}", file=sys.stderr)
         uvicorn.run("telisik.server:app", host=a.host, port=a.port)
     elif a.cmd == "models":
-        from .detector import available_backends
-        for k, v in available_backends().items():
-            print(f"{k:20s} {v}")
+        if a.all:
+            from .detector import registry_status
+            for r in registry_status():
+                mark = "✓ siap" if r["available"] else ("· gated, belum punya akses" if r["gated"] else "· belum diunduh")
+                print(f"{r['name']:20s} {mark:28s} {', '.join(r['repos'])}")
+        else:
+            from .detector import available_backends
+            av = available_backends()
+            if not av:
+                print("Belum ada model. Unduh satu dengan: telisik pull editlens-v3", file=sys.stderr)
+            for k, v in av.items():
+                print(f"{k:20s} {v}")
+    elif a.cmd == "pull":
+        from .detector import pull
+        print(f"Mengunduh {a.model}…", file=sys.stderr)
+        for repo in pull(a.model):
+            print(f"  selesai: {repo}")
+        print("Siap dipakai. Jalankan: telisik models", file=sys.stderr)
     else:
         from .detector import analyze, available_backends
         from .server import extract_text

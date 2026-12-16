@@ -31,6 +31,8 @@ telisik serve                                # web app on http://127.0.0.1:8765
 telisik serve --host <lan-or-vpn-address>  # web app for a team; prints a token link
 telisik check paper.pdf --window medium --segments    # terminal
 telisik models                               # detectors available on this machine
+telisik models --all                         # every known detector and whether it is downloaded
+telisik pull editlens-v3                     # download a detector's weights from Hugging Face
 ```
 
 Input: pasted text, or `.txt`, `.md`, `.tex`, `.pdf`, `.docx` files. Every check is kept in a
@@ -51,9 +53,10 @@ always report which one was used.
 | `binoculars` | zero-shot ratio of two causal LMs (Falcon-7B / Falcon-7B-Instruct, streamed with estafet) | thresholds 0.8536 / 0.9015 on the raw ratio | Apache-2.0 |
 | `desklib` | DeBERTa-v3 binary classifier | probability | see model card |
 
-Telisik picks the best detector that is available. Download a detector once with
-`huggingface-cli download <model>`; for the gated official checkpoint, request access on its
-model page and log in with `huggingface-cli login` first.
+Telisik picks the best detector that is available. Download one with `telisik pull <name>`
+(or `huggingface-cli download <model>`); for the gated official checkpoint, request access on
+its model page and log in with `huggingface-cli login` first. `telisik models --all` lists
+every known detector and whether its weights are present.
 
 The CC BY-NC-SA detectors may not be used commercially. For commercial use, choose
 `editlens-repro-4b` or a detector you train yourself.

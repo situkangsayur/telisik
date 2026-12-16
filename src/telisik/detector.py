@@ -411,6 +411,15 @@ REGISTRY = {
     "desklib": dict(cls=DesklibBackend, check=(DesklibBackend.REPO, "config.json")),
 }
 ORDER = ["editlens", "editlens-v3", "editlens-repro-4b", "binoculars", "desklib"]
+
+# repos to fetch for each detector (weights + any base model), for `telisik pull`
+DOWNLOAD = {
+    "editlens": ["pangram/editlens_Llama-3.2-3B", "unsloth/Llama-3.2-3B"],
+    "editlens-v3": ["DarrenJiaImbue/editlens-qwen3-4b-merged-v3"],
+    "editlens-repro-4b": ["reneeice/editlens-qwen3-4b-repro"],
+    "binoculars": ["tiiuae/falcon-7b", "tiiuae/falcon-7b-instruct"],
+    "desklib": ["desklib/ai-text-detector-v1.01"],
+}
 _loaded: dict[str, Backend] = {}
 _gated_ok: dict[str, bool] = {}
 
@@ -442,6 +451,31 @@ def available_backends() -> dict[str, str]:
     if os.environ.get("TELISIK_DUMMY") == "1":
         out["dummy"] = DummyBackend.description
     return out
+
+
+def registry_status() -> list[dict]:
+    """Every known detector with whether its weights are present, in preference order."""
+    avail = available_backends()
+    rows = []
+    for name in ORDER:
+        spec = REGISTRY[name]
+        rows.append(dict(name=name, repos=DOWNLOAD.get(name, [spec["check"][0]]),
+                         gated=bool(spec.get("gated")), available=name in avail))
+    return rows
+
+
+def pull(name: str) -> list[str]:
+    """Download the weights for one detector (and its base model, if any). Returns the repos fetched."""
+    from huggingface_hub import snapshot_download
+
+    if name not in DOWNLOAD:
+        raise ValueError(f"model tidak dikenal: {name}; pilih salah satu dari {', '.join(DOWNLOAD)}")
+    done = []
+    for repo in DOWNLOAD[name]:
+        snapshot_download(repo, allow_patterns=["*.json", "*.safetensors", "*.model", "*.txt",
+                                                "merges*", "vocab*", "tokenizer*"])
+        done.append(repo)
+    return done
 
 
 def unload() -> bool:
