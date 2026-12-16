@@ -1,0 +1,18 @@
+[Unit]
+Description=Telisik AI text detector (web)
+Documentation=https://github.com/situkangsayur/telisik
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/repos/telisik
+EnvironmentFile=%h/.config/telisik/telisik.env
+ExecStart=%h/repos/telisik/.venv/bin/telisik serve --host <address> --port 8765
+# wg0 may come up after this unit; keep retrying until the address can be bound
+Restart=always
+RestartSec=15
+Nice=5
+
+[Install]
+WantedBy=default.target

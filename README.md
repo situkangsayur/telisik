@@ -85,6 +85,8 @@ window sizes disagree on the same text. Do not use a Telisik result alone to jud
 | `TELISIK_TOKEN` | none | require `Authorization: Bearer <token>` on the API |
 | `TELISIK_DATA` | `~/.local/share/telisik` | history database |
 | `TELISIK_MAX_WORDS` | `50000` | longest accepted text |
+| `TELISIK_RESERVE_GB` | `4` | VRAM kept free for activations |
+| `TELISIK_IDLE_UNLOAD_MIN` | `15` | release the model after this many idle minutes (0 = never) |
 
 ## Development
 
@@ -114,3 +116,16 @@ Apache License 2.0 for the Telisik source code; see [LICENSE](LICENSE) and [NOTI
 Commercial use of the code is allowed. Redistributions and derived works must keep the NOTICE
 file, which names the project "Telisik", its author, and this repository. Detector weights
 are not part of this repository and keep their own licenses (see Detectors).
+
+## Run as a service (Linux)
+
+```bash
+mkdir -p ~/.config/telisik ~/.config/systemd/user
+umask 077; echo "TELISIK_TOKEN=$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))')" > ~/.config/telisik/telisik.env
+cp contrib/telisik.service ~/.config/systemd/user/   # set --host to your LAN or VPN address
+systemctl --user daemon-reload && systemctl --user enable --now telisik
+loginctl enable-linger "$USER"                       # keep it running without a login session
+```
+
+The model is loaded on the first check and released after `TELISIK_IDLE_UNLOAD_MIN`
+minutes without use (default 15; 0 keeps it loaded), so the GPU is free for other work.

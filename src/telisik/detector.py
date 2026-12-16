@@ -444,6 +444,18 @@ def available_backends() -> dict[str, str]:
     return out
 
 
+def unload() -> bool:
+    """Drop the loaded model and free its GPU and pinned memory. Returns True if one was loaded."""
+    if not _loaded:
+        return False
+    _loaded.clear()
+    import gc
+    gc.collect()
+    if DEV == "cuda":
+        torch.cuda.empty_cache()
+    return True
+
+
 def get_backend(name: str) -> Backend:
     if name not in _loaded:
         _loaded.clear()  # one model at a time on a consumer GPU

@@ -23,7 +23,22 @@ from . import __version__, detector
 DATA = Path(os.environ.get("TELISIK_DATA", Path.home() / ".local" / "share" / "telisik"))
 STATIC = Path(__file__).resolve().parent / "static"
 MAX_WORDS = int(os.environ.get("TELISIK_MAX_WORDS", 50000))
+IDLE_MIN = float(os.environ.get("TELISIK_IDLE_UNLOAD_MIN", 15))  # 0 keeps the model loaded
 _lock = threading.Lock()  # one GPU job at a time
+_last_use = time.time()
+
+
+def _idle_unloader():
+    import logging
+    while True:
+        time.sleep(30)
+        if IDLE_MIN > 0 and time.time() - _last_use > IDLE_MIN * 60:
+            with _lock:
+                if time.time() - _last_use > IDLE_MIN * 60 and detector.unload():
+                    logging.getLogger("telisik").warning("model unloaded after %.0f idle minutes", IDLE_MIN)
+
+
+threading.Thread(target=_idle_unloader, daemon=True).start()
 
 app = FastAPI(title="Telisik", version=__version__)
 
@@ -78,9 +93,13 @@ def _run(text: str, title: str | None, backend: str | None, window: str) -> dict
     backend = backend or next(iter(avail), None)
     if backend not in avail:
         raise HTTPException(400, f"Model '{backend}' belum tersedia di mesin ini.")
+    global _last_use
     with _lock:
         t0 = time.time()
-        res = detector.analyze(text, backend, window)
+        try:
+            res = detector.analyze(text, backend, window)
+        finally:
+            _last_use = time.time()
         res["seconds"] = round(time.time() - t0, 1)
     title = title or " ".join(text.split()[:10]) + "…"
     with db() as con:
